@@ -1,1 +1,26 @@
 # INR-Protokoll
+
+Eine deutschsprachige Android-App ab Android 8.0 (API 26) zur lokalen Erfassung von INR-Messwerten.
+
+## Bedienung
+
+- **Messung erfassen** öffnet das Formular mit Datum und Uhrzeit des Geräts. Beide Angaben lassen sich ändern.
+- Pro Messung lassen sich die Ergebnisse von Altgerät, Neugerät und Arzt sowie eine mehrzeilige Notiz hinterlegen. Zum Speichern genügt ein Messwert. Dezimalkomma und Dezimalpunkt werden akzeptiert.
+- Das Protokoll zeigt die neuesten Messungen zuerst. Auf jeder Karte stehen **Korrigieren** und **Entfernen** zur Verfügung.
+- **CSV exportieren** speichert eine Sicherung am gewählten Ort. **CSV importieren** ergänzt die vorhandenen Daten aus einer Sicherung. Bereits vorhandene, identische Datensätze werden beim erneuten Import berücksichtigt.
+
+## CSV-Format
+
+Der Export verwendet UTF-8 mit BOM und Semikolon als Trennzeichen. Datum und Uhrzeit stehen im ISO-Format (z. B. `2026-12-09` und `14:30`). Der Import erwartet die Kopfzeile aus dem Export. Anführungszeichen und Zeilenumbrüche in Notizen werden beim Export und Import unterstützt.
+
+Die App speichert das Protokoll im privaten App-Speicher. Exportdateien enthalten die Messwerte und Notizen im Klartext.
+
+## Build
+
+In Android Studio das Repository als Gradle-Projekt öffnen. Für die Kommandozeile werden ein JDK ab Version 17 und das Android SDK 35 benötigt.
+
+```sh
+./gradlew :app:assembleDebug
+```
+
+Die installierbare Test-APK liegt anschließend unter `app/build/outputs/apk/debug/app-debug.apk`.
