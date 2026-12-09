@@ -45,6 +45,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.IntConsumer;
 
 public final class MainActivity extends Activity {
@@ -65,6 +66,8 @@ public final class MainActivity extends Activity {
     private LinearLayout cards;
     private TextView count;
     private Button pdfButton;
+    private CompletableFuture<PdfPrint> pendingPrint;
+    private boolean resumed;
     private Editor editor;
 
     private SharedPreferences preferences;
@@ -94,6 +97,8 @@ public final class MainActivity extends Activity {
             message("Speicherfehler", "Die vorhandenen Messungen konnten nicht geladen werden.");
         }
         buildScreen();
+        Object retainedExport = getLastNonConfigurationInstance();
+        if (retainedExport instanceof PdfExport export) watchPdfExport(export.result());
         if (state != null) {
             historyScroll.post(() -> historyScroll.scrollTo(0, state.getInt("historyScroll")));
             if (state.getBoolean("settings")) {
@@ -164,7 +169,7 @@ public final class MainActivity extends Activity {
         padding(history, 20, 8, 20, 16);
         count = label("", 17, muted, true);
         history.addView(count);
-        pdfButton = button("Liste als PDF exportieren", accent, subtle);
+        pdfButton = button("PDF speichern und drucken", accent, subtle);
         pdfButton.setOnClickListener(v -> chooseFile(EXPORT_PDF));
         addWithMargin(history, pdfButton, 8);
         cards = column();
@@ -269,7 +274,7 @@ public final class MainActivity extends Activity {
     private void renderHistory() {
         cards.removeAllViews();
         int size = measurements.size();
-        pdfButton.setEnabled(storeAvailable && size > 0);
+        pdfButton.setEnabled(storeAvailable && size > 0 && pendingPrint == null);
         count.setText(size == 1 ? "1 Messung" : size + " Messungen");
         if (size == 0) {
             TextView empty = label(storeAvailable ? "Noch keine Messungen erfasst." :
@@ -533,13 +538,53 @@ public final class MainActivity extends Activity {
         if (requestCode == IMPORT_CSV) importCsv(uri);
     }
 
+    private record PdfExport(CompletableFuture<PdfPrint> result) {}
+
+    @Override public Object onRetainNonConfigurationInstance() {
+        return pendingPrint == null ? null : new PdfExport(pendingPrint);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        resumed = true;
+        finishPdfExport();
+    }
+
+    @Override protected void onPause() {
+        resumed = false;
+        super.onPause();
+    }
+
+    private void watchPdfExport(CompletableFuture<PdfPrint> result) {
+        pendingPrint = result;
+        pdfButton.setEnabled(false);
+        result.whenComplete((pdf, error) -> runOnUiThread(this::finishPdfExport));
+    }
+
+    private void finishPdfExport() {
+        if (!resumed || isFinishing() || isDestroyed() || pendingPrint == null || !pendingPrint.isDone()) {
+            return;
+        }
+        PdfPrint pdf = pendingPrint.getNow(null);
+        pendingPrint = null;
+        pdfButton.setEnabled(storeAvailable && !measurements.isEmpty());
+        if (pdf == null) {
+            Toast.makeText(this, "Die PDF-Datei konnte nicht gespeichert werden.", Toast.LENGTH_LONG).show();
+        } else if (!pdf.open(this, "INR-Protokoll")) {
+            Toast.makeText(this, "PDF gespeichert. Der Druckdialog konnte nicht geöffnet werden.",
+                    Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void exportPdf(Uri uri) {
         List<Measurement> snapshot = measurements;
         boolean includeNotes = !compact;
-        android.content.Context context = getApplicationContext();
+        android.content.ContentResolver resolver = getContentResolver();
+        CompletableFuture<PdfPrint> result = new CompletableFuture<>();
+        watchPdfExport(result);
         new Thread(() -> {
-            String status = "PDF-Datei gespeichert";
-            try (OutputStream output = context.getContentResolver().openOutputStream(uri, "wt")) {
+            int pages;
+            try (OutputStream output = resolver.openOutputStream(uri, "wt")) {
                 if (output == null) throw new IOException("Kein Ausgabestream");
                 List<String> rows = new ArrayList<>();
                 for (Measurement item : snapshot) {
@@ -550,13 +595,12 @@ public final class MainActivity extends Activity {
                     rows.add(row);
                 }
                 String summary = rows.size() == 1 ? "1 Messung" : rows.size() + " Messungen";
-                PdfList.write(output, "INR-Protokoll", summary, rows);
+                pages = PdfList.write(output, "INR-Protokoll", summary, rows);
             } catch (IOException | SecurityException error) {
-                status = "Die PDF-Datei konnte nicht gespeichert werden.";
+                result.complete(null);
+                return;
             }
-            String result = status;
-            new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
-                    Toast.makeText(context, result, Toast.LENGTH_LONG).show());
+            result.complete(new PdfPrint(uri, pages));
         }, "pdf-export").start();
     }
 
