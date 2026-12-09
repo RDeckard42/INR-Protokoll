@@ -8,4 +8,11 @@
         <item name="android:navigationBarColor">#142E2B</item>
     </style>
     <style name="AppTheme" parent="BaseAppTheme" />
+    <style name="DarkAppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#91DCCE</item>
+        <item name="android:windowBackground">#10201E</item>
+        <item name="android:statusBarColor">#10201E</item>
+        <item name="android:navigationBarColor">#10201E</item>
+    </style>
 </resources>

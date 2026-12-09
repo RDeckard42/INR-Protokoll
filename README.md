@@ -6,8 +6,9 @@ Eine deutschsprachige Android-App ab Android 8.0 (API 26) zur lokalen Erfassung 
 
 - **Messung erfassen** öffnet das Formular mit Datum und Uhrzeit des Geräts. Beide Angaben lassen sich ändern.
 - Pro Messung lassen sich die Ergebnisse von Altgerät, Neugerät und Arzt sowie eine mehrzeilige Notiz hinterlegen. Zum Speichern genügt ein Messwert. Dezimalkomma und Dezimalpunkt werden akzeptiert.
-- Das Protokoll zeigt die neuesten Messungen zuerst. Auf jeder Karte stehen **Korrigieren** und **Entfernen** zur Verfügung.
-- **CSV exportieren** speichert eine Sicherung am gewählten Ort. **CSV importieren** ergänzt die vorhandenen Daten aus einer Sicherung. Bereits vorhandene, identische Datensätze werden beim erneuten Import berücksichtigt.
+- Das Protokoll zeigt die neuesten Messungen zuerst. In der detaillierten Ansicht stehen Notizen und Aktionen direkt auf jeder Karte. In der kompakten Ansicht öffnet ein Tipp auf die Messung ihre Details mit **Korrigieren** und **Entfernen**.
+- Unter **Einstellungen** lässt sich das Farbschema auf **Systemeinstellung**, **Hell** oder **Dunkel** setzen. Dort lässt sich auch zwischen **Kompakt** und **Detailliert** wechseln.
+- Unter **Einstellungen → CSV-Sicherung** speichert **CSV exportieren** eine Sicherung am gewählten Ort. **CSV importieren** ergänzt die vorhandenen Daten aus einer Sicherung. Bereits vorhandene, identische Datensätze werden beim erneuten Import berücksichtigt.
 
 ## CSV-Format
 

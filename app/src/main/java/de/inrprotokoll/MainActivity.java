@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.app.DatePickerDialog;
 import android.app.TimePickerDialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -20,6 +21,8 @@ import android.view.WindowInsets;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -34,22 +37,18 @@ import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.IntConsumer;
 
 public final class MainActivity extends Activity {
     private static final int IMPORT_CSV = 1;
     private static final int EXPORT_CSV = 2;
-    private static final int BACKGROUND = 0xfff1f6f4;
-    private static final int INK = 0xff142e2b;
-    private static final int MUTED = 0xff47605d;
-    private static final int TEAL = 0xff08655e;
-    private static final int PALE = 0xffe6f2ee;
-    private static final int RED = 0xff962d39;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.GERMANY);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMANY);
     private static final String[] RESULT_LABELS = {
@@ -65,7 +64,23 @@ public final class MainActivity extends Activity {
     private TextView count;
     private Editor editor;
 
+    private SharedPreferences preferences;
+    private Appearance appearance;
+    private boolean compact;
+    private boolean showingSettings;
+    private Runnable unregisterSettingsBack;
+    private ScrollView historyScroll;
+    private LinearLayout historyScreen;
+    private ScrollView settingsScreen;
+    private int background, surface, ink, muted, accent, onPrimary, subtle, danger, dangerSurface;
+
     @Override public void onCreate(Bundle state) {
+        preferences = getSharedPreferences("settings", MODE_PRIVATE);
+        appearance = Appearance.valueOf(preferences.getString("appearance", Appearance.SYSTEM.name()));
+        compact = preferences.getBoolean("compact", false);
+        boolean dark = appearance.isDark(getResources().getConfiguration());
+        setTheme(dark ? R.style.DarkAppTheme : R.style.AppTheme);
+        configureColors(dark);
         super.onCreate(state);
         store = new MeasurementStore(this);
         try {
@@ -76,15 +91,34 @@ public final class MainActivity extends Activity {
             message("Speicherfehler", "Die vorhandenen Messungen konnten nicht geladen werden.");
         }
         buildScreen();
+        if (state != null) {
+            historyScroll.post(() -> historyScroll.scrollTo(0, state.getInt("historyScroll")));
+            if (state.getBoolean("settings")) {
+                showSettings(true);
+                settingsScreen.post(() -> settingsScreen.scrollTo(0, state.getInt("settingsScroll")));
+            }
+        }
         if (state != null && state.containsKey("editor") && storeAvailable) {
             Bundle draft = state.getBundle("editor");
             showEditor(draft.getInt("index"), draft);
         }
     }
 
+    private void configureColors(boolean dark) {
+        background = dark ? 0xff10201e : 0xfff1f6f4;
+        surface = dark ? 0xff1a302d : Color.WHITE;
+        ink = dark ? 0xffe6f4f0 : 0xff142e2b;
+        muted = dark ? 0xffafcbc5 : 0xff47605d;
+        accent = dark ? 0xff91dcce : 0xff08655e;
+        onPrimary = dark ? 0xff103a34 : Color.WHITE;
+        subtle = dark ? 0xff27423d : 0xffe6f2ee;
+        danger = dark ? 0xffffb3bc : 0xff962d39;
+        dangerSurface = dark ? 0xff4a2930 : 0xffffeeee;
+    }
+
     private void buildScreen() {
         LinearLayout root = column();
-        root.setBackgroundColor(BACKGROUND);
+        root.setBackgroundColor(background);
         root.setOnApplyWindowInsetsListener((view, insets) -> {
             if (android.os.Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Insets bars = insets.getInsets(
@@ -98,11 +132,20 @@ public final class MainActivity extends Activity {
         });
         setContentView(root);
 
+        historyScreen = column();
+        root.addView(historyScreen, new LinearLayout.LayoutParams(-1, -1));
         LinearLayout header = column();
         padding(header, 20, 14, 20, 12);
-        header.addView(label("INR-Protokoll", 30, INK, true));
-        Button add = button("Messung erfassen", Color.WHITE, TEAL);
-        Drawable icon = getDrawable(R.drawable.inr_icon);
+        LinearLayout toolbar = new LinearLayout(this);
+        toolbar.setGravity(Gravity.CENTER_VERTICAL);
+        toolbar.addView(label("INR-Protokoll", 27, ink, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        Button settings = button("Einstellungen", accent, subtle);
+        settings.setOnClickListener(v -> showSettings(true));
+        toolbar.addView(settings);
+        header.addView(toolbar);
+        Button add = button("Messung erfassen", onPrimary, accent);
+        Drawable icon = getDrawable(R.mipmap.ic_launcher);
         icon.setBounds(0, 0, dp(36), dp(36));
         add.setCompoundDrawablesRelative(icon, null, null, null);
         add.setCompoundDrawablePadding(dp(12));
@@ -110,30 +153,111 @@ public final class MainActivity extends Activity {
         add.setEnabled(storeAvailable);
         add.setOnClickListener(v -> showEditor(-1, null));
         addWithMargin(header, add, 14);
-        root.addView(header);
+        historyScreen.addView(header);
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
+        historyScroll = new ScrollView(this);
+        historyScroll.setFillViewport(true);
         LinearLayout history = column();
         padding(history, 20, 8, 20, 16);
-        count = label("", 17, MUTED, true);
+        count = label("", 17, muted, true);
         history.addView(count);
         cards = column();
         history.addView(cards);
-        scroll.addView(history);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        historyScroll.addView(history);
+        historyScreen.addView(historyScroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        LinearLayout files = new LinearLayout(this);
-        padding(files, 20, 8, 20, 12);
-        Button importButton = button("CSV importieren", TEAL, PALE);
-        Button exportButton = button("CSV exportieren", TEAL, PALE);
+        settingsScreen = new ScrollView(this);
+        settingsScreen.setVisibility(View.GONE);
+        root.addView(settingsScreen, new LinearLayout.LayoutParams(-1, -1));
+        buildSettings();
+        renderHistory();
+    }
+
+    private void buildSettings() {
+        LinearLayout content = column();
+        padding(content, 20, 14, 20, 20);
+        Button back = button("‹  Protokoll", accent, subtle);
+        back.setOnClickListener(v -> showSettings(false));
+        content.addView(back, new LinearLayout.LayoutParams(-2, -2));
+        addWithMargin(content, label("Einstellungen", 27, ink, true), 16);
+
+        String[] themes = Arrays.stream(Appearance.values()).map(option -> option.label)
+                .toArray(String[]::new);
+        addChoices(content, "Farbschema", themes, appearance.ordinal(), selected -> {
+            Appearance option = Appearance.values()[selected];
+            if (option == appearance) return;
+            preferences.edit().putString("appearance", option.name()).apply();
+            recreate();
+        });
+        addChoices(content, "Darstellung", new String[]{"Kompakt", "Detailliert"},
+                compact ? 0 : 1, selected -> {
+                    compact = selected == 0;
+                    preferences.edit().putBoolean("compact", compact).apply();
+                    renderHistory();
+                });
+
+        addWithMargin(content, label("CSV-Sicherung", 19, ink, true), 22);
+        Button importButton = button("CSV importieren", accent, subtle);
+        Button exportButton = button("CSV exportieren", accent, subtle);
         importButton.setEnabled(storeAvailable);
         exportButton.setEnabled(storeAvailable);
         importButton.setOnClickListener(v -> chooseFile(false));
         exportButton.setOnClickListener(v -> chooseFile(true));
-        addPair(files, importButton, exportButton);
-        root.addView(files);
-        renderHistory();
+        addWithMargin(content, importButton, 8);
+        addWithMargin(content, exportButton, 8);
+        settingsScreen.addView(content);
+    }
+
+    private void addChoices(LinearLayout content, String title, String[] options,
+                            int selected, IntConsumer onSelection) {
+        addWithMargin(content, label(title, 19, ink, true), 22);
+        RadioGroup group = new RadioGroup(this);
+        group.setOrientation(RadioGroup.VERTICAL);
+        for (String option : options) {
+            RadioButton radio = new RadioButton(this);
+            radio.setId(View.generateViewId());
+            radio.setText(option);
+            radio.setTextColor(ink);
+            radio.setTextSize(16);
+            radio.setMinimumHeight(dp(48));
+            group.addView(radio, new RadioGroup.LayoutParams(-1, -2));
+        }
+        group.check(group.getChildAt(selected).getId());
+        group.setOnCheckedChangeListener((view, id) -> {
+            int position = view.indexOfChild(view.findViewById(id));
+            if (position >= 0) onSelection.accept(position);
+        });
+        addWithMargin(content, group, 4);
+    }
+
+    private void showSettings(boolean show) {
+        showingSettings = show;
+        historyScreen.setVisibility(show ? View.GONE : View.VISIBLE);
+        settingsScreen.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            if (show && unregisterSettingsBack == null) {
+                android.window.OnBackInvokedCallback callback = () -> showSettings(false);
+                getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                        android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+                unregisterSettingsBack = () ->
+                        getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(callback);
+            } else if (!show && unregisterSettingsBack != null) {
+                unregisterSettingsBack.run();
+                unregisterSettingsBack = null;
+            }
+        }
+        if (show) settingsScreen.announceForAccessibility("Einstellungen");
+    }
+
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() {
+        if (showingSettings) showSettings(false);
+        else super.onBackPressed();
+    }
+
+    @Override protected void onDestroy() {
+        if (unregisterSettingsBack != null) unregisterSettingsBack.run();
+        super.onDestroy();
     }
 
     private void renderHistory() {
@@ -142,43 +266,84 @@ public final class MainActivity extends Activity {
         count.setText(size == 1 ? "1 Messung" : size + " Messungen");
         if (size == 0) {
             TextView empty = label(storeAvailable ? "Noch keine Messungen erfasst." :
-                    "Messungen konnten nicht geladen werden.", 16, MUTED, false);
+                    "Messungen konnten nicht geladen werden.", 16, muted, false);
             padding(empty, 16, 20, 16, 20);
-            empty.setBackground(shape(Color.WHITE, 20));
+            empty.setBackground(shape(surface, 20));
             addWithMargin(cards, empty, 12);
         }
         for (int i = 0; i < size; i++) {
             int index = i;
             Measurement item = measurements.get(i);
-            LinearLayout card = column();
-            card.setBackground(shape(Color.WHITE, 20));
-            padding(card, 14, 14, 14, 12);
-            card.addView(label(DATE.format(item.date()) + "  ·  " + TIME.format(item.time()),
-                    17, INK, true));
-            LinearLayout results = new LinearLayout(this);
-            addResult(results, "Altgerät", item.oldMeter());
-            addResult(results, "Neugerät", item.newMeter());
-            addResult(results, "Arzt", item.doctor());
-            addWithMargin(card, results, 12);
-            if (!item.note().isEmpty()) {
-                addWithMargin(card, label(item.note(), 15, INK, false), 12);
+            if (compact) {
+                addWithMargin(cards, compactCard(index, item), 8);
+            } else {
+                LinearLayout card = column();
+                card.setBackground(shape(surface, 20));
+                padding(card, 14, 14, 14, 12);
+                card.addView(label(timestamp(item), 17, ink, true));
+                addWithMargin(card, results(item), 12);
+                if (!item.note().isEmpty()) {
+                    addWithMargin(card, label(item.note(), 15, ink, false), 12);
+                }
+                LinearLayout actions = new LinearLayout(this);
+                Button edit = button("Korrigieren", accent, subtle);
+                Button delete = button("Entfernen", danger, dangerSurface);
+                edit.setOnClickListener(v -> showEditor(index, null));
+                delete.setOnClickListener(v -> confirmDelete(index));
+                addPair(actions, edit, delete);
+                addWithMargin(card, actions, 12);
+                addWithMargin(cards, card, 12);
             }
-            LinearLayout actions = new LinearLayout(this);
-            Button edit = button("Korrigieren", TEAL, PALE);
-            Button delete = button("Entfernen", RED, 0xffffeeee);
-            edit.setOnClickListener(v -> showEditor(index, null));
-            delete.setOnClickListener(v -> confirmDelete(index));
-            addPair(actions, edit, delete);
-            addWithMargin(card, actions, 12);
-            addWithMargin(cards, card, 12);
         }
+    }
+
+    private String timestamp(Measurement item) {
+        return DATE.format(item.date()) + "  ·  " + TIME.format(item.time());
+    }
+
+    private LinearLayout results(Measurement item) {
+        LinearLayout row = new LinearLayout(this);
+        addResult(row, "Altgerät", item.oldMeter());
+        addResult(row, "Neugerät", item.newMeter());
+        addResult(row, "Arzt", item.doctor());
+        return row;
+    }
+
+    private View compactCard(int index, Measurement item) {
+        String values = "Alt " + displayValue(item.oldMeter()) + "  ·  Neu "
+                + displayValue(item.newMeter()) + "  ·  Arzt " + displayValue(item.doctor());
+        Button row = button(timestamp(item) + "\n" + values + "  ›", ink, surface);
+        row.setSingleLine(false);
+        row.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        padding(row, 14, 8, 14, 8);
+        row.setOnClickListener(view -> showMeasurement(index, item));
+        return row;
+    }
+
+    private void showMeasurement(int index, Measurement item) {
+        LinearLayout content = column();
+        padding(content, 20, 8, 20, 12);
+        content.addView(results(item));
+        if (!item.note().isEmpty()) {
+            addWithMargin(content, label(item.note(), 15, ink, false), 12);
+        }
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        new AlertDialog.Builder(this).setTitle(timestamp(item)).setView(scroll)
+                .setPositiveButton("Korrigieren", (dialog, button) -> showEditor(index, null))
+                .setNeutralButton("Entfernen", (dialog, button) -> confirmDelete(index))
+                .setNegativeButton("Schließen", null).show();
+    }
+
+    private String displayValue(String value) {
+        return value.isEmpty() ? "—" : value;
     }
 
     private void addResult(LinearLayout row, String name, String value) {
         LinearLayout cell = column();
         padding(cell, 4, 5, 4, 5);
-        cell.addView(label(name, 13, MUTED, false));
-        cell.addView(label(value.isEmpty() ? "—" : value, 20, INK, true));
+        cell.addView(label(name, 13, muted, false));
+        cell.addView(label(displayValue(value), 20, ink, true));
         row.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
     }
 
@@ -227,10 +392,10 @@ public final class MainActivity extends Activity {
             LinearLayout form = column();
             form.setFocusableInTouchMode(true);
             padding(form, 20, 12, 20, 6);
-            form.addView(label("Datum und Uhrzeit", 15, MUTED, true));
+            form.addView(label("Datum und Uhrzeit", 15, muted, true));
             LinearLayout when = new LinearLayout(MainActivity.this);
-            Button dateButton = button(DATE.format(date), TEAL, PALE);
-            Button timeButton = button(TIME.format(time), TEAL, PALE);
+            Button dateButton = button(DATE.format(date), accent, subtle);
+            Button timeButton = button(TIME.format(time), accent, subtle);
             dateButton.setContentDescription("Datum " + DATE.format(date));
             timeButton.setContentDescription("Uhrzeit " + TIME.format(time));
             dateButton.setOnClickListener(v -> new DatePickerDialog(MainActivity.this,
@@ -248,7 +413,7 @@ public final class MainActivity extends Activity {
             addPair(when, dateButton, timeButton);
             addWithMargin(form, when, 6);
             for (int i = 0; i < fields.length; i++) {
-                TextView caption = label(i == 3 ? "Notiz" : RESULT_LABELS[i], 15, MUTED, true);
+                TextView caption = label(i == 3 ? "Notiz" : RESULT_LABELS[i], 15, muted, true);
                 caption.setLabelFor(fields[i].getId());
                 addWithMargin(form, caption, 10);
                 form.addView(fields[i], new LinearLayout.LayoutParams(-1, -2));
@@ -305,6 +470,9 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        state.putBoolean("settings", showingSettings);
+        state.putInt("historyScroll", historyScroll.getScrollY());
+        state.putInt("settingsScroll", settingsScreen.getScrollY());
         if (editor != null) state.putBundle("editor", editor.draft());
     }
 
