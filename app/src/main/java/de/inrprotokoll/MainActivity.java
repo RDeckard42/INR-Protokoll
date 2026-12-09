@@ -29,6 +29,7 @@ import android.widget.Toast;
 
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -49,6 +50,7 @@ import java.util.function.IntConsumer;
 public final class MainActivity extends Activity {
     private static final int IMPORT_CSV = 1;
     private static final int EXPORT_CSV = 2;
+    private static final int EXPORT_PDF = 3;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.GERMANY);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMANY);
     private static final String[] RESULT_LABELS = {
@@ -62,6 +64,7 @@ public final class MainActivity extends Activity {
     private boolean storeAvailable;
     private LinearLayout cards;
     private TextView count;
+    private Button pdfButton;
     private Editor editor;
 
     private SharedPreferences preferences;
@@ -161,6 +164,9 @@ public final class MainActivity extends Activity {
         padding(history, 20, 8, 20, 16);
         count = label("", 17, muted, true);
         history.addView(count);
+        pdfButton = button("Liste als PDF exportieren", accent, subtle);
+        pdfButton.setOnClickListener(v -> chooseFile(EXPORT_PDF));
+        addWithMargin(history, pdfButton, 8);
         cards = column();
         history.addView(cards);
         historyScroll.addView(history);
@@ -201,8 +207,8 @@ public final class MainActivity extends Activity {
         Button exportButton = button("CSV exportieren", accent, subtle);
         importButton.setEnabled(storeAvailable);
         exportButton.setEnabled(storeAvailable);
-        importButton.setOnClickListener(v -> chooseFile(false));
-        exportButton.setOnClickListener(v -> chooseFile(true));
+        importButton.setOnClickListener(v -> chooseFile(IMPORT_CSV));
+        exportButton.setOnClickListener(v -> chooseFile(EXPORT_CSV));
         addWithMargin(content, importButton, 8);
         addWithMargin(content, exportButton, 8);
         settingsScreen.addView(content);
@@ -263,6 +269,7 @@ public final class MainActivity extends Activity {
     private void renderHistory() {
         cards.removeAllViews();
         int size = measurements.size();
+        pdfButton.setEnabled(storeAvailable && size > 0);
         count.setText(size == 1 ? "1 Messung" : size + " Messungen");
         if (size == 0) {
             TextView empty = label(storeAvailable ? "Noch keine Messungen erfasst." :
@@ -500,13 +507,18 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void chooseFile(boolean export) {
+    private void chooseFile(int request) {
+        boolean export = request != IMPORT_CSV;
+        boolean pdf = request == EXPORT_PDF;
         Intent intent = new Intent(export ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType(export ? "text/csv" : "*/*");
-        if (export) intent.putExtra(Intent.EXTRA_TITLE, "INR-Protokoll-" + LocalDate.now() + ".csv");
+        intent.setType(pdf ? "application/pdf" : export ? "text/csv" : "*/*");
+        if (export) {
+            intent.putExtra(Intent.EXTRA_TITLE, "INR-Protokoll-" + LocalDate.now()
+                    + (pdf ? ".pdf" : ".csv"));
+        }
         try {
-            startActivityForResult(intent, export ? EXPORT_CSV : IMPORT_CSV);
+            startActivityForResult(intent, request);
         } catch (android.content.ActivityNotFoundException error) {
             message("Dateiauswahl fehlt", "Auf diesem Gerät ist keine Dateiauswahl verfügbar.");
         }
@@ -517,7 +529,35 @@ public final class MainActivity extends Activity {
         if (!storeAvailable || resultCode != RESULT_OK || result == null || result.getData() == null) return;
         Uri uri = result.getData();
         if (requestCode == EXPORT_CSV) exportCsv(uri);
+        if (requestCode == EXPORT_PDF) exportPdf(uri);
         if (requestCode == IMPORT_CSV) importCsv(uri);
+    }
+
+    private void exportPdf(Uri uri) {
+        List<Measurement> snapshot = measurements;
+        boolean includeNotes = !compact;
+        android.content.Context context = getApplicationContext();
+        new Thread(() -> {
+            String status = "PDF-Datei gespeichert";
+            try (OutputStream output = context.getContentResolver().openOutputStream(uri, "wt")) {
+                if (output == null) throw new IOException("Kein Ausgabestream");
+                List<String> rows = new ArrayList<>();
+                for (Measurement item : snapshot) {
+                    String row = timestamp(item) + "\nAltgerät: " + displayValue(item.oldMeter())
+                            + "    Neugerät: " + displayValue(item.newMeter())
+                            + "    Arzt: " + displayValue(item.doctor());
+                    if (includeNotes && !item.note().isEmpty()) row += "\n" + item.note();
+                    rows.add(row);
+                }
+                String summary = rows.size() == 1 ? "1 Messung" : rows.size() + " Messungen";
+                PdfList.write(output, "INR-Protokoll", summary, rows);
+            } catch (IOException | SecurityException error) {
+                status = "Die PDF-Datei konnte nicht gespeichert werden.";
+            }
+            String result = status;
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() ->
+                    Toast.makeText(context, result, Toast.LENGTH_LONG).show());
+        }, "pdf-export").start();
     }
 
     private void exportCsv(Uri uri) {
