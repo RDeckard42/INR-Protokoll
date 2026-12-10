@@ -52,6 +52,7 @@ public final class MainActivity extends Activity {
     private static final int IMPORT_CSV = 1;
     private static final int EXPORT_CSV = 2;
     private static final int EXPORT_PDF = 3;
+    private static final int CONNECT_DRIVE = 9;
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.GERMANY);
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMANY);
     private static final String[] RESULT_LABELS = {
@@ -93,6 +94,7 @@ public final class MainActivity extends Activity {
             measurements = store.load();
             measurements.sort(RECENT_FIRST);
             storeAvailable = true;
+            DriveBackup.request(this);
         } catch (IOException error) {
             message("Speicherfehler", "Die vorhandenen Messungen konnten nicht geladen werden.");
         }
@@ -216,7 +218,34 @@ public final class MainActivity extends Activity {
         exportButton.setOnClickListener(v -> chooseFile(EXPORT_CSV));
         addWithMargin(content, importButton, 8);
         addWithMargin(content, exportButton, 8);
+        addDriveSettings(content);
         settingsScreen.addView(content);
+    }
+
+    private void addDriveSettings(LinearLayout content) {
+        TextView status = label("", 15, muted, false);
+        Button connect = button("Google-Drive-Konto wählen", accent, subtle);
+        Button retry = button("Jetzt sichern", accent, subtle);
+        Button disconnect = button("Drive-Verbindung trennen", accent, subtle);
+        connect.setEnabled(storeAvailable);
+        retry.setEnabled(storeAvailable);
+        connect.setOnClickListener(v -> {
+            try {
+                startActivityForResult(DriveBackup.createDocument("INR-Protokoll"), CONNECT_DRIVE);
+            } catch (android.content.ActivityNotFoundException error) {
+                Toast.makeText(this, "Android-Dateiauswahl nicht verfügbar.", Toast.LENGTH_LONG).show();
+            }
+        });
+        retry.setOnClickListener(v -> DriveBackup.request(this));
+        disconnect.setOnClickListener(v -> DriveBackup.disconnect(this));
+        DriveSettingsView section = new DriveSettingsView(this, status, retry, disconnect);
+        section.addView(label("Google Drive", 19, ink, true));
+        addWithMargin(section, label("Wähle Drive und dein Google-Konto in der Android-Dateiauswahl.", 15, muted, false), 6);
+        addWithMargin(section, status, 6);
+        addWithMargin(section, connect, 8);
+        addWithMargin(section, retry, 8);
+        addWithMargin(section, disconnect, 8);
+        addWithMargin(content, section, 22);
     }
 
     private void addChoices(LinearLayout content, String title, String[] options,
@@ -503,6 +532,7 @@ public final class MainActivity extends Activity {
         updated.sort(RECENT_FIRST);
         try {
             store.save(updated);
+            DriveBackup.request(this);
             measurements = updated;
             renderHistory();
             return true;
@@ -531,6 +561,13 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent result) {
         super.onActivityResult(requestCode, resultCode, result);
+        if (requestCode == CONNECT_DRIVE) {
+            if (storeAvailable && resultCode == RESULT_OK && result != null) {
+                String error = DriveBackup.connect(this, result);
+                if (error != null) Toast.makeText(this, error, Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (!storeAvailable || resultCode != RESULT_OK || result == null || result.getData() == null) return;
         Uri uri = result.getData();
         if (requestCode == EXPORT_CSV) exportCsv(uri);

@@ -2,6 +2,12 @@
 
 Eine deutschsprachige Android-App ab Android 8.0 (API 26) zur lokalen Erfassung von INR-Messwerten.
 
+## Google Drive
+
+Unter **Einstellungen → Google Drive → Google-Drive-Konto wählen** in der Android-Dateiauswahl Drive, das gewünschte Konto und den Ordner auswählen. Die App legt beim Verbinden eine eigene CSV-Datei an und übergibt ihr nach lokalen Änderungen eine aktualisierte Sicherung. Bei fehlender Verbindung bleiben die Daten lokal verfügbar. Der Status und **Jetzt sichern** stehen in den Einstellungen.
+
+Auf einem anderen Gerät kann die Sicherung über **CSV importieren** aus Drive eingelesen werden. Jedes Gerät legt beim Verbinden eine eigene Sicherungsdatei an. **Drive-Verbindung trennen** stoppt die automatische Sicherung. Die angelegte Datei bleibt in Drive erhalten.
+
 ## Bedienung
 
 - **Messung erfassen** öffnet das Formular mit Datum und Uhrzeit des Geräts. Beide Angaben lassen sich ändern.

@@ -21,24 +21,28 @@ final class MeasurementStore {
     }
 
     List<Measurement> load() throws IOException {
-        try (InputStreamReader reader = new InputStreamReader(file.openRead(), StandardCharsets.UTF_8)) {
-            return MeasurementCsv.read(reader);
-        } catch (FileNotFoundException missing) {
-            if (file.getBaseFile().exists()) throw missing;
-            return new ArrayList<>();
+        synchronized (MeasurementStore.class) {
+            try (InputStreamReader reader = new InputStreamReader(file.openRead(), StandardCharsets.UTF_8)) {
+                return MeasurementCsv.read(reader);
+            } catch (FileNotFoundException missing) {
+                if (file.getBaseFile().exists()) throw missing;
+                return new ArrayList<>();
+            }
         }
     }
 
     void save(List<Measurement> measurements) throws IOException {
-        FileOutputStream stream = file.startWrite();
-        try {
-            OutputStreamWriter writer = new OutputStreamWriter(stream, StandardCharsets.UTF_8);
-            MeasurementCsv.write(writer, measurements);
-            writer.flush();
-            file.finishWrite(stream);
-        } catch (IOException | RuntimeException error) {
-            file.failWrite(stream);
-            throw error;
+        synchronized (MeasurementStore.class) {
+            FileOutputStream stream = file.startWrite();
+            try {
+                OutputStreamWriter writer = new OutputStreamWriter(stream, StandardCharsets.UTF_8);
+                MeasurementCsv.write(writer, measurements);
+                writer.flush();
+                file.finishWrite(stream);
+            } catch (IOException | RuntimeException error) {
+                file.failWrite(stream);
+                throw error;
+            }
         }
     }
 }
