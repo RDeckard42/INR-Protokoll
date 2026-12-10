@@ -4,9 +4,9 @@ Eine deutschsprachige Android-App ab Android 8.0 (API 26) zur lokalen Erfassung 
 
 ## Google Drive
 
-Unter **Einstellungen → Google Drive → Google-Drive-Konto wählen** in der Android-Dateiauswahl Drive, das gewünschte Konto und den Ordner auswählen. Die App legt beim Verbinden eine eigene CSV-Datei an und übergibt ihr nach lokalen Änderungen eine aktualisierte Sicherung. Bei fehlender Verbindung bleiben die Daten lokal verfügbar. Der Status und **Jetzt sichern** stehen in den Einstellungen.
+Unter **Einstellungen → Google Drive** in der Android-Dateiauswahl Drive und das gewünschte Konto wählen. Auf dem ersten Gerät **Neue Drive-Datei anlegen** verwenden. Auf weiteren Geräten **Vorhandene Drive-Datei verknüpfen** wählen und dieselbe Datei öffnen. Auch eine CSV-Sicherung aus der vorherigen App-Version lässt sich verknüpfen.
 
-Auf einem anderen Gerät kann die Sicherung über **CSV importieren** aus Drive eingelesen werden. Jedes Gerät legt beim Verbinden eine eigene Sicherungsdatei an. **Drive-Verbindung trennen** stoppt die automatische Sicherung. Die angelegte Datei bleibt in Drive erhalten.
+Die App stößt den Abgleich beim Öffnen, nach lokalen Änderungen und in regelmäßigen Abständen im Hintergrund an. Android kann Abgleiche im Hintergrund verschieben. Offline bleiben Daten lokal verfügbar. Haben beide Seiten seit dem letzten Abgleich unterschiedliche Änderungen, bleiben die Stände erhalten und die Einstellungen zeigen den Konflikt. Die verknüpfte Datei hat Versionsinformationen und kann in der App auch über den CSV-Import gelesen werden.
 
 ## Bedienung
 

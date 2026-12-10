@@ -64,6 +64,9 @@ public final class MainActivity extends Activity {
     private MeasurementStore store;
     private List<Measurement> measurements = new ArrayList<>();
     private boolean storeAvailable;
+    private final SharedPreferences.OnSharedPreferenceChangeListener driveListener = (prefs, key) -> {
+        if ("pulled".equals(key) && storeAvailable) reloadFromDrive();
+    };
     private LinearLayout cards;
     private TextView count;
     private Button pdfButton;
@@ -94,7 +97,6 @@ public final class MainActivity extends Activity {
             measurements = store.load();
             measurements.sort(RECENT_FIRST);
             storeAvailable = true;
-            DriveBackup.request(this);
         } catch (IOException error) {
             message("Speicherfehler", "Die vorhandenen Messungen konnten nicht geladen werden.");
         }
@@ -110,7 +112,9 @@ public final class MainActivity extends Activity {
         }
         if (state != null && state.containsKey("editor") && storeAvailable) {
             Bundle draft = state.getBundle("editor");
-            showEditor(draft.getInt("index"), draft);
+            int index = draft.getInt("index");
+            if (index < 0 || (index < measurements.size() && Objects.equals(draft.getString("driveRevision"),
+                    DriveBackup.settings(this).getString("pulled", null)))) showEditor(index, draft);
         }
     }
 
@@ -140,6 +144,7 @@ public final class MainActivity extends Activity {
             }
             return insets;
         });
+        DriveBackup.settings(this).registerOnSharedPreferenceChangeListener(driveListener);
         setContentView(root);
 
         historyScreen = column();
@@ -222,30 +227,44 @@ public final class MainActivity extends Activity {
         settingsScreen.addView(content);
     }
 
+    private void reloadFromDrive() {
+        try {
+            measurements = store.load();
+            measurements.sort(RECENT_FIRST);
+            renderHistory();
+        } catch (IOException error) {
+            Toast.makeText(this, "Der lokale Stand konnte nicht geladen werden.", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void addDriveSettings(LinearLayout content) {
         TextView status = label("", 15, muted, false);
-        Button connect = button("Google-Drive-Konto wählen", accent, subtle);
-        Button retry = button("Jetzt sichern", accent, subtle);
+        Button connect = button("Vorhandene Drive-Datei verknüpfen", accent, subtle);
+        Button create = button("Neue Drive-Datei anlegen", accent, subtle);
         Button disconnect = button("Drive-Verbindung trennen", accent, subtle);
         connect.setEnabled(storeAvailable);
-        retry.setEnabled(storeAvailable);
-        connect.setOnClickListener(v -> {
-            try {
-                startActivityForResult(DriveBackup.createDocument("INR-Protokoll"), CONNECT_DRIVE);
-            } catch (android.content.ActivityNotFoundException error) {
-                Toast.makeText(this, "Android-Dateiauswahl nicht verfügbar.", Toast.LENGTH_LONG).show();
-            }
-        });
-        retry.setOnClickListener(v -> DriveBackup.request(this));
+        create.setEnabled(storeAvailable);
+        connect.setOnClickListener(v -> chooseDrive(false));
+        create.setOnClickListener(v -> chooseDrive(true));
         disconnect.setOnClickListener(v -> DriveBackup.disconnect(this));
-        DriveSettingsView section = new DriveSettingsView(this, status, retry, disconnect);
+        DriveSettingsView section = new DriveSettingsView(this, status, disconnect);
         section.addView(label("Google Drive", 19, ink, true));
-        addWithMargin(section, label("Wähle Drive und dein Google-Konto in der Android-Dateiauswahl.", 15, muted, false), 6);
+        addWithMargin(section, label("Auf weiteren Geräten dieselbe Datei in Google Drive auswählen.",
+                15, muted, false), 6);
         addWithMargin(section, status, 6);
         addWithMargin(section, connect, 8);
-        addWithMargin(section, retry, 8);
+        addWithMargin(section, create, 8);
         addWithMargin(section, disconnect, 8);
         addWithMargin(content, section, 22);
+    }
+
+    private void chooseDrive(boolean create) {
+        try {
+            startActivityForResult(create ? DriveBackup.createDocument("INR-Protokoll") : DriveBackup.openDocument(),
+                    CONNECT_DRIVE);
+        } catch (android.content.ActivityNotFoundException error) {
+            Toast.makeText(this, "Android-Dateiauswahl nicht verfügbar.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private void addChoices(LinearLayout content, String title, String[] options,
@@ -297,6 +316,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (unregisterSettingsBack != null) unregisterSettingsBack.run();
+        DriveBackup.settings(this).unregisterOnSharedPreferenceChangeListener(driveListener);
         super.onDestroy();
     }
 
@@ -371,9 +391,19 @@ public final class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         scroll.addView(content);
         new AlertDialog.Builder(this).setTitle(timestamp(item)).setView(scroll)
-                .setPositiveButton("Korrigieren", (dialog, button) -> showEditor(index, null))
-                .setNeutralButton("Entfernen", (dialog, button) -> confirmDelete(index))
+                .setPositiveButton("Korrigieren", (dialog, button) -> {
+                    if (currentMeasurement(index, item)) showEditor(index, null);
+                })
+                .setNeutralButton("Entfernen", (dialog, button) -> {
+                    if (currentMeasurement(index, item)) confirmDelete(index);
+                })
                 .setNegativeButton("Schließen", null).show();
+    }
+
+    private boolean currentMeasurement(int index, Measurement item) {
+        if (index < measurements.size() && measurements.get(index).equals(item)) return true;
+        Toast.makeText(this, "Die Messung wurde inzwischen geändert.", Toast.LENGTH_SHORT).show();
+        return false;
     }
 
     private String displayValue(String value) {
@@ -395,6 +425,8 @@ public final class MainActivity extends Activity {
 
     private final class Editor {
         private final int index;
+        private final Measurement original;
+        private final String driveRevision;
         private LocalDate date;
         private LocalTime time;
         private final EditText[] fields = new EditText[4];
@@ -405,6 +437,8 @@ public final class MainActivity extends Activity {
             Measurement item = index < 0 ? new Measurement(now.toLocalDate(),
                     now.toLocalTime(), "", "", "", "") :
                     measurements.get(index);
+            original = item;
+            driveRevision = DriveBackup.settings(MainActivity.this).getString("pulled", null);
             date = draft == null ? item.date() : LocalDate.parse(draft.getString("date"));
             time = draft == null ? item.time() : LocalTime.parse(draft.getString("time"));
             String[] values = draft == null ?
@@ -480,6 +514,7 @@ public final class MainActivity extends Activity {
         Bundle draft() {
             Bundle bundle = new Bundle();
             bundle.putInt("index", index);
+            bundle.putString("driveRevision", driveRevision);
             bundle.putString("date", date.toString());
             bundle.putString("time", time.toString());
             bundle.putStringArray("values", values());
@@ -487,6 +522,7 @@ public final class MainActivity extends Activity {
         }
 
         private void save(AlertDialog dialog) {
+            if (index >= 0 && !currentMeasurement(index, original)) return;
             String[] values = values();
             for (int i = 0; i < 3; i++) {
                 values[i] = values[i].trim();
@@ -523,6 +559,7 @@ public final class MainActivity extends Activity {
                 .setMessage("Messung vom " + DATE.format(item.date()) + " um " + TIME.format(item.time()) + " Uhr")
                 .setNegativeButton("Abbrechen", null).setPositiveButton("Entfernen", (dialog, button) -> {
                     List<Measurement> updated = new ArrayList<>(measurements);
+                    if (!currentMeasurement(index, item)) return;
                     updated.remove(index);
                     persist(updated);
                 }).show();
@@ -583,6 +620,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (storeAvailable) DriveBackup.request(this);
         resumed = true;
         finishPdfExport();
     }
@@ -657,7 +695,7 @@ public final class MainActivity extends Activity {
         List<Measurement> imported;
         try (InputStreamReader reader = new InputStreamReader(Objects.requireNonNull(
                 getContentResolver().openInputStream(uri)), StandardCharsets.UTF_8)) {
-            imported = MeasurementCsv.read(reader);
+            imported = MeasurementCsv.read(DriveDocument.csvReader(reader));
         } catch (IOException | SecurityException | NullPointerException error) {
             message("CSV-Import fehlgeschlagen", error instanceof IOException && error.getMessage() != null
                     ? error.getMessage() : "Die Datei konnte nicht geöffnet werden.");
